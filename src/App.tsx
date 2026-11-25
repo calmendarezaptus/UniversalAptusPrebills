@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import 'animate.css'
 import { Toaster, toast } from 'sonner'
-import { AlertTriangle, ArrowRight, Check, ChevronLeft, FilePlus2, FileText, Info, RefreshCw, Search, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, ChevronLeft, FilePlus2, FileText, Info, Layers, RefreshCw, Search, X } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,6 +17,7 @@ import {
   type Estado, type Linea, type Listo, type Prebill,
 } from '@/lib/prebills'
 import { MenuButton } from '@/components/MenuButton'
+import { GenerarPrebills } from '@/components/GenerarPrebills'
 
 type Modal = { isOpen: boolean; type: StatusModalType; title: string; message: string }
 type Row = Record<string, any>
@@ -41,6 +42,7 @@ function App() {
     if (!orgId) setStatusModal({ isOpen: true, type: 'error', title: 'Error de Inicialización', message: 'No se detectó la organización relacionada. Es necesario incluir el parámetro "organization_id" en la URL.' })
     else setOrganizationId(orgId)
     if (params.get('nueva') === '1') setCreating(true)
+    if (params.get('generar') === '1') setGenerando(true)
   }, [])
 
   // ── Prebills ───────────────────────────────────────────────────────────
@@ -70,6 +72,9 @@ function App() {
   const openDetail = (id: number) => {
     window.location.href = screenUrl(DETAIL_URL, { organization_id: organizationId || '', prebill_id: String(id), origin: window.location.href.split('&nueva=')[0] })
   }
+
+  // ── Generar en masa ─────────────────────────────────────────────────────
+  const [generando, setGenerando] = useState(false)
 
   // ── Nueva Prebill ──────────────────────────────────────────────────────
   const [creating, setCreating] = useState(false)
@@ -138,15 +143,17 @@ function App() {
             </div>
             <div>
               <div className="flex items-center gap-3">
-                <h1 className="text-2xl font-bold text-slate-900 tracking-tight">{creating ? 'Nueva Prebill' : 'Prebills'}</h1>
+                <h1 className="text-2xl font-bold text-slate-900 tracking-tight">{generando ? 'Generar Prebills' : creating ? 'Nueva Prebill' : 'Prebills'}</h1>
                 <ThemeMenu theme={theme} setTheme={setTheme} />
                 <MenuButton />
               </div>
-              <p className="text-slate-500 text-sm mt-0.5">{creating ? 'Elige un cliente con registros liberados y lo que va en la Prebill' : 'Prebills por cliente y estado; abre una para revisarla y autorizarla'}</p>
+              <p className="text-slate-500 text-sm mt-0.5">{generando ? 'Todo lo liberado que falta, agrupado por cliente o por proyecto según cada proyecto' : creating ? 'Elige un cliente con registros liberados y lo que va en la Prebill' : 'Prebills por cliente y estado; abre una para revisarla y autorizarla'}</p>
             </div>
           </div>
           <div className="flex gap-3 mt-4 lg:mt-0 w-full lg:w-auto">
-            {creating ? (
+            {generando ? (
+              <Button variant="outline" onClick={() => setGenerando(false)} className="flex-1 lg:flex-none h-11 sm:h-12 px-6 rounded-lg border-slate-200 text-slate-700 font-medium gap-1.5"><ChevronLeft className="w-4 h-4" />Regresar</Button>
+            ) : creating ? (
               <>
                 <Button variant="outline" onClick={() => { setCreating(false); setElegido(null) }} className="flex-1 lg:flex-none h-11 sm:h-12 px-6 rounded-lg border-slate-200 text-slate-700 font-medium gap-1.5"><ChevronLeft className="w-4 h-4" />Regresar</Button>
                 <Button onClick={() => void crear()} disabled={!elegido || !seleccion.length || saving}
@@ -155,15 +162,22 @@ function App() {
                 </Button>
               </>
             ) : (
-              <Button onClick={() => setCreating(true)} className={cn('flex-1 lg:flex-none h-11 sm:h-12 px-6 rounded-lg shadow-sm font-medium gap-2 border-0', gradientBtnCls)}>
-                <FilePlus2 className="w-4 h-4" />Nueva Prebill
-              </Button>
+              <>
+                <Button variant="outline" onClick={() => setGenerando(true)} className="flex-1 lg:flex-none h-11 sm:h-12 px-5 rounded-lg border-slate-200 text-slate-700 font-medium gap-1.5">
+                  <Layers className="w-4 h-4" />Generar Prebills
+                </Button>
+                <Button onClick={() => setCreating(true)} className={cn('flex-1 lg:flex-none h-11 sm:h-12 px-6 rounded-lg shadow-sm font-medium gap-2 border-0', gradientBtnCls)}>
+                  <FilePlus2 className="w-4 h-4" />Nueva Prebill
+                </Button>
+              </>
             )}
           </div>
         </div>
 
         <div className="relative z-10 space-y-4">
-          {!creating ? (
+          {generando && organizationId ? (
+            <GenerarPrebills org={organizationId} onAbrir={openDetail} onError={showError} onCreadas={() => void load()} />
+          ) : !creating ? (
             <div className={cardCls}>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div className="flex flex-wrap bg-slate-50 p-1 rounded-lg border border-slate-200">
