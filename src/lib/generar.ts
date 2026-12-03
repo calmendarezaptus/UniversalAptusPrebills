@@ -42,6 +42,13 @@ export function validarRango(desde: string, hasta: string): string | null {
   if (desde > hasta) return 'La fecha inicial es posterior a la final.'
   return null
 }
+// Filtros de la pantalla → filtros de la API. null = rango incompleto o al revés: no hay vista previa
+// válida y no se puede generar (antes se mandaba sin fechas, o sea, todo lo pendiente).
+export function filtrosDe(periodo: Periodo, rango: { desde: string; hasta: string }, moneda: string, hoy = new Date()): Filtros | null {
+  if (periodo === 'rango' && validarRango(rango.desde, rango.hasta)) return null
+  const r = periodo === 'rango' ? { desde: rango.desde, hasta: rango.hasta } : rangoPeriodo(periodo, hoy)
+  return { ...(r ?? {}), moneda: moneda || null }
+}
 export function filtrosQuery(f: Filtros): string {
   const q = new URLSearchParams()
   if (f.desde && f.hasta) { q.set('desde', f.desde); q.set('hasta', f.hasta) }

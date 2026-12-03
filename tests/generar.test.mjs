@@ -44,3 +44,13 @@ test('generar: cuerpo con confirmar y la misma solicitud; red caída = incierto'
     await assert.rejects(lib.generar('1', 'gen-abcdefgh', {}, []), e => e.uncertain === false && /repetido/.test(e.message))
   } finally { globalThis.fetch = original }
 })
+
+test('filtrosDe: rango incompleto o al revés = null (no se genera "todo lo pendiente" por error)', () => {
+  const hoy = new Date(2026, 10, 25)
+  assert.equal(lib.filtrosDe('rango', { desde: '', hasta: '' }, '', hoy), null)
+  assert.equal(lib.filtrosDe('rango', { desde: '2026-11-01', hasta: '' }, 'MXN', hoy), null)
+  assert.equal(lib.filtrosDe('rango', { desde: '2026-11-30', hasta: '2026-11-01' }, '', hoy), null)
+  assert.deepEqual(lib.filtrosDe('rango', { desde: '2026-11-01', hasta: '2026-11-15' }, 'USD', hoy), { desde: '2026-11-01', hasta: '2026-11-15', moneda: 'USD' })
+  assert.deepEqual(lib.filtrosDe('mes_actual', { desde: '', hasta: '' }, '', hoy), { desde: '2026-11-01', hasta: '2026-11-30', moneda: null })
+  assert.deepEqual(lib.filtrosDe('todo', { desde: '2026-11-01', hasta: '' }, '', hoy), { moneda: null })
+})

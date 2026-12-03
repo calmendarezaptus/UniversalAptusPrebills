@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { cardCls, gradientBtnCls, inputCls, labelCls } from '@/lib/ui'
 import { formatFecha, formatMoney } from '@/lib/prebills'
 import {
-  generable, generar, getVistaPrevia, nuevaSolicitud, rangoPeriodo, totalesSeleccion, validarRango,
+  filtrosDe, generable, generar, getVistaPrevia, nuevaSolicitud, totalesSeleccion, validarRango,
   type Filtros, type Grupo, type Periodo, type Resultado, type VistaPrevia,
 } from '@/lib/generar'
 
@@ -24,28 +24,33 @@ export function GenerarPrebills({ org, onAbrir, onError, onCreadas }: {
   const [periodo, setPeriodo] = useState<Periodo>('todo')
   const [rango, setRango] = useState({ desde: '', hasta: '' })
   const [moneda, setMoneda] = useState('')
-  const filtros: Filtros = useMemo(() => {
-    const r = periodo === 'rango' ? (rango.desde && rango.hasta && !validarRango(rango.desde, rango.hasta) ? rango : null) : rangoPeriodo(periodo)
-    return { ...(r ?? {}), moneda: moneda || null }
-  }, [periodo, rango, moneda])
+  // null = rango incompleto o al revés: sin vista previa y sin poder generar.
+  const filtros: Filtros | null = useMemo(() => filtrosDe(periodo, rango, moneda), [periodo, rango, moneda])
   const errRango = periodo === 'rango' && (rango.desde || rango.hasta) ? validarRango(rango.desde, rango.hasta) : null
 
   // ── Vista previa ──
-  const [vista, setVista] = useState<{ data: VistaPrevia | null; loading: boolean; error: string }>({ data: null, loading: false, error: '' })
+  // `filtros` de la vista = con los que se armó lo que se ve; se genera con esos mismos, no con lo que haya en los campos.
+  const [vista, setVista] = useState<{ data: VistaPrevia | null; filtros: Filtros | null; loading: boolean; error: string }>({ data: null, filtros: null, loading: false, error: '' })
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set())
   const solicitud = useRef(nuevaSolicitud())
+  const pedido = useRef(0) // solo la última vista previa pedida se muestra
   const cargar = async () => {
-    if (periodo === 'rango' && (!rango.desde || !rango.hasta || errRango)) return
-    setVista(v => ({ data: v.data, loading: true, error: '' }))
+    const n = ++pedido.current
+    if (!filtros) { setVista({ data: null, filtros: null, loading: false, error: '' }); setSel(new Set()); return }
+    setVista(v => ({ ...v, loading: true, error: '' }))
     try {
       const data = await getVistaPrevia(org, filtros)
-      setVista({ data, loading: false, error: '' })
+      if (n !== pedido.current) return
+      setVista({ data, filtros, loading: false, error: '' })
       setSel(new Set(data.grupos.filter(generable).map(g => g.clave)))
       solicitud.current = nuevaSolicitud() // filtros nuevos = solicitud nueva
-    } catch (e) { setVista({ data: null, loading: false, error: e instanceof Error ? e.message : 'No se pudo armar la vista previa.' }) }
+    } catch (e) {
+      if (n !== pedido.current) return
+      setVista({ data: null, filtros: null, loading: false, error: e instanceof Error ? e.message : 'No se pudo armar la vista previa.' }); setSel(new Set())
+    }
   }
-  useEffect(() => { void cargar() }, [filtros.desde, filtros.hasta, filtros.moneda]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void cargar() }, [filtros?.desde, filtros?.hasta, filtros?.moneda, filtros === null]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const grupos = vista.data?.grupos ?? []
   const elegibles = grupos.filter(generable)
@@ -59,12 +64,13 @@ export function GenerarPrebills({ org, onAbrir, onError, onCreadas }: {
   const [resultado, setResultado] = useState<Resultado | null>(null)
   const busy = useRef(false)
   const lanzar = async () => {
-    if (busy.current || !sel.size) return
+    const usados = vista.filtros
+    if (busy.current || !sel.size || !usados || vista.loading) return
     const resumen = totSel.map(t => `${t.grupos} Prebill(s) en ${t.moneda}: ${formatMoney(t.total, t.moneda)}`).join('\n')
     if (!window.confirm(`¿Generar ${sel.size} Prebill(s) en borrador?\n\n${resumen}\n\nSe crean todas o ninguna. No se escribe en Books.`)) return
     busy.current = true; setGenerando(true)
     try {
-      const r = await generar(org, solicitud.current, filtros, [...sel])
+      const r = await generar(org, solicitud.current, usados, [...sel])
       setResultado(r)
       toast.success(`${r.creadas.length} Prebill(s) generada(s)${r.repetido ? ' (ya estaban creadas)' : ''}.`)
       solicitud.current = nuevaSolicitud()
@@ -95,7 +101,7 @@ export function GenerarPrebills({ org, onAbrir, onError, onCreadas }: {
         </div>
         {errRango && <p role="alert" className="mt-2 text-xs text-red-700">{errRango}</p>}
         <p className="mt-2 text-[11px] text-slate-500">
-          {filtros.desde ? `Trabajo del ${formatFecha(filtros.desde)} al ${formatFecha(filtros.hasta!)}.` : 'Todo lo liberado que todavía no está en una Prebill.'} Cada proyecto dice si va con su cliente (una Prebill por cliente, dividida por proyecto) o en una Prebill propia; se cambia en Configuración del proyecto.
+          {vista.filtros?.desde ? `Trabajo del ${formatFecha(vista.filtros.desde)} al ${formatFecha(vista.filtros.hasta!)}.` : 'Todo lo liberado que todavía no está en una Prebill.'} Cada proyecto dice si va con su cliente (una Prebill por cliente, dividida por proyecto) o en una Prebill propia; se cambia en Configuración del proyecto.
         </p>
       </div>
 
@@ -117,10 +123,11 @@ export function GenerarPrebills({ org, onAbrir, onError, onCreadas }: {
 
       <div className={cardCls}>
         {vista.error && <p role="alert" className="text-sm text-red-700">{vista.error}</p>}
+        {!filtros && !errRango && <p role="status" className="text-sm text-slate-600">Elige las dos fechas del rango para ver lo pendiente.</p>}
         {vista.loading && !vista.data && <p role="status" className="text-sm text-slate-600 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin text-theme-text" />Calculando lo pendiente…</p>}
         {vista.data && (
           !grupos.length ? (
-            <p className="text-sm text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />No hay nada pendiente de generar{filtros.desde ? ' en este periodo' : ''}.</p>
+            <p className="text-sm text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />No hay nada pendiente de generar{vista.filtros?.desde ? ' en este periodo' : ''}.</p>
           ) : (
             <div className={cn('space-y-3', vista.loading && 'opacity-50')}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -144,7 +151,7 @@ export function GenerarPrebills({ org, onAbrir, onError, onCreadas }: {
       {!!grupos.length && (
         <div className="sticky bottom-2 border border-theme-border rounded-xl bg-white/95 backdrop-blur p-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-slate-700">{sel.size ? <>Seleccionadas: <b>{totSel.map(t => `${t.grupos} · ${formatMoney(t.total, t.moneda)}`).join(' + ')}</b></> : 'Marca las Prebills que quieres generar.'}</p>
-          <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!sel.size || generando || vista.loading} onClick={() => void lanzar()}>
+          <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!sel.size || !vista.filtros || generando || vista.loading} onClick={() => void lanzar()}>
             {generando ? <Loader2 className="w-4 h-4 animate-spin" /> : <FilePlus2 className="w-4 h-4" />}Generar {sel.size || ''} Prebill(s)
           </Button>
         </div>
